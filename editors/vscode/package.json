@@ -1,0 +1,41 @@
+{
+  "name": "actionready-report",
+  "displayName": "ActionReady Report Viewer",
+  "description": "Inspect local ActionReady JSON readiness reports without executing workflows.",
+  "version": "0.2.0",
+  "publisher": "buurosaaqi-dev",
+  "license": "Apache-2.0",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [
+    "onCommand:actionready.openReport"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "actionready.openReport",
+        "title": "ActionReady: Open JSON Report"
+      }
+    ]
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/buurosaaqi-dev/ActionReady.git"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}

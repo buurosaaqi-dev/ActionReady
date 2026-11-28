@@ -1,0 +1,12 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {parseReport, MAX_BYTES} = require('../report');
+const finding = {level:'warning', rule:'AR101', file:'.github/workflows/ci.yml', location:'on', message:'Review', guidance:'Check policy'};
+const report = {schema_version:1, workflows:1, incomplete:false, findings:[finding]};
+test('valid report', () => assert.deepEqual(parseReport(JSON.stringify(report)), {workflows:1,incomplete:false,findings:[finding]}));
+test('invalid schema', () => assert.throws(() => parseReport('{}')));
+test('invalid finding', () => assert.throws(() => parseReport(JSON.stringify({...report, findings:[{...finding,level:'critical'}]}))));
+test('oversize', () => assert.throws(() => parseReport('x'.repeat(MAX_BYTES+1))));
+test('strip control characters', () => assert.equal(parseReport(JSON.stringify({...report,findings:[{...finding,message:'a\u001bb'}]})).findings[0].message,'a b'));
+test('incomplete report retained', () => assert.equal(parseReport(JSON.stringify({...report,incomplete:true})).incomplete,true));

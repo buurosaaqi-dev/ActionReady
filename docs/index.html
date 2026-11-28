@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="ActionReady: offline GitHub Actions policy and migration readiness checks.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<title>ActionReady — Secure workflows. Confident releases.</title><link rel="stylesheet" href="style.css"></head>
+<body><main><header><nav><strong>ActionReady</strong><a href="https://github.com/buurosaaqi-dev/ActionReady">GitHub ↗</a></nav>
+<div class="hero"><p class="eyebrow">OPEN SOURCE · OFFLINE · APACHE-2.0</p><h1>Secure workflows.<br>Confident releases.</h1><p>Identify GitHub Actions policy risks, review permissions and inspect dependency lockfile structure before CI disruptions.</p><a class="cta" href="https://github.com/buurosaaqi-dev/ActionReady#install-and-run">Get started</a> <a href="https://github.com/buurosaaqi-dev/ActionReady/releases">Releases</a></div></header>
+<section><h2>Designed for maintainers</h2><div class="cards"><article><h3>Policy readiness</h3><p>Inventory workflows affected by event policies and get migration guidance.</p></article><article><h3>Dependency review</h3><p>Check direct references and recognized lockfile structure; remote verification remains separate.</p></article><article><h3>Portable reports</h3><p>Text, JSON, static HTML and SARIF. No telemetry or workflow execution.</p></article></div></section>
+<section><h2>Try it locally</h2><pre><code>git clone https://github.com/buurosaaqi-dev/ActionReady.git
+cd ActionReady
+python -m venv .venv
+# Activate the virtual environment first
+python -m pip install .
+actionready . --visibility public</code></pre><p>Requires Python 3.10+. See the <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/docs/integrations.md">integration guide</a> and <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/docs/architecture.md">architecture</a>.</p></section>
+<section><h2>Help improve ActionReady</h2><p>Try a synthetic or authorized local repository. Share reproducible feedback without secrets or private workflow content.</p><a href="https://github.com/buurosaaqi-dev/ActionReady/issues">Report an issue</a></section>
+<footer>Independent alpha software. Static findings are advisory, not a guarantee of safety or hosted policy behavior. <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/LICENSE">License</a></footer></main></body></html>
