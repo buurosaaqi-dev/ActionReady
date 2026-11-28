@@ -60,21 +60,88 @@ jobs:
       - working-directory: editors/vscode
         run: npm test
       - working-directory: editors/vscode
-        run: npx --yes @vscode/vsce@3.6.2 package --no-dependencies --out ../../dist/actionready-report-0.2.0.vsix
+        run: npx --yes @vscode/vsce@3.6.2 package --no-dependencies --out ../../dist/actionready-report-0.2.1.vsix
       - run: python -m unittest discover -s tests -p test_site.py -v
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: release-distributions
           path: dist/
           if-no-files-found: error
-  release-v020:
+  security-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - run: python -m venv "$RUNNER_TEMP/security-venv"
+      - run: '"$RUNNER_TEMP/security-venv/bin/python" -m pip install .'
+      - run: '"$RUNNER_TEMP/security-venv/bin/python" -m unittest discover -s tests -p test_security.py -v'
+      - run: '"$RUNNER_TEMP/security-venv/bin/python" -m unittest discover -s tests -p test_fuzz.py -v'
+      - name: Check installed Python dependencies
+        run: |
+          python -m pip install pip-audit==2.10.1
+          pip-audit --path "$RUNNER_TEMP/security-venv/lib/python3.13/site-packages" --format json
+      - run: docker build --pull -t actionready-security .
+      - name: Scan container (all severities)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          image-ref: actionready-security
+          scanners: vuln
+          format: json
+          output: trivy-image.json
+          exit-code: '0'
+          cache: false
+          timeout: 8m
+      - name: Enforce image vulnerability gate
+        run: |
+          python - <<'PY'
+          import json
+          from collections import Counter
+          from pathlib import Path
+          report=json.loads(Path("trivy-image.json").read_text())
+          findings=[v for r in report.get("Results",[]) for v in r.get("Vulnerabilities",[])]
+          print("Image vulnerability counts:", dict(Counter(v.get("Severity","UNKNOWN") for v in findings)))
+          blocked=[v for v in findings if v.get("Severity") in ("HIGH","CRITICAL") and v.get("FixedVersion")]
+          for v in blocked:
+              print(v.get("VulnerabilityID"),v.get("PkgName"),v.get("InstalledVersion"),v.get("FixedVersion"))
+          if blocked:
+              raise SystemExit("Fixable high/critical image vulnerabilities must be reviewed.")
+          PY
+      - name: Secret scan (tracked working tree, no secret values printed)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: secret
+          skip-dirs: .git,.cache
+          format: json
+          output: trivy-secrets.json
+          exit-code: '0'
+          cache: false
+      - name: Count secret findings without printing values
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p=Path("trivy-secrets.json")
+          data=json.loads(p.read_text())
+          count=sum(len(r.get("Secrets",[])) for r in data.get("Results",[]))
+          p.unlink()
+          print("Working-tree secret findings:", count)
+          if count: raise SystemExit("Secret findings require private review.")
+          PY
+  release-v021:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, container, distribution]
+    needs: [test, container, distribution, security-gate]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     concurrency:
-      group: actionready-release-v020
+      group: actionready-release-v021
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
@@ -84,8 +151,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view v0.2.1 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Release already exists; leaving it untouched.'
           else
-            gh release create v0.2.0 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ActionReady v0.2.0" --notes "Alpha release: modular scanner, direct lockfile checks, HTML/SARIF reports, cross-platform CI, Docker, and local VS Code report viewer. Static findings are advisory."
+            gh release create v0.2.1 dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ActionReady v0.2.1" --notes "Security hardening release: isolated interpreter, bounded scanning, Unicode validation and security regression coverage. Static findings are advisory."
           fi
