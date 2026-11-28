@@ -54,6 +54,10 @@ actionready . --format sarif --fail-on none > actionready.sarif
 
 Open the HTML report locally for an accessible summary and remediation guidance. SARIF 2.1.0 output is file-level; hosted code scanning ingestion must be configured and tested separately. Docker and pre-commit support are documented in [the integration guide](docs/integrations.md).
 
+## Editor and publishing
+
+The repository includes a local [VS Code report viewer](editors/vscode), static [project website source](docs/index.html) and [maintainer publishing checklist](docs/publishing.md). The viewer imports JSON without executing commands. Hosted Marketplace, Pages and PyPI availability depend on actual publication and account setup.
+
 ## Checks
 
 | Rule | Meaning |

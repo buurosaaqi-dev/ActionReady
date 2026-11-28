@@ -1,6 +1,6 @@
 # Roadmap
 
-## v0.2.0 candidate
+## v0.2.0
 - Modular parser, data models and lockfile structural inspection
 - HTML and SARIF reports
 - Docker recipe, pre-commit hook and cross-platform test matrix
@@ -11,6 +11,6 @@
 - Expand policy rules and dependency coverage with fixtures from documented formats.
 - Measure false positives using consenting maintainers' or public workflows.
 - Publish reviewed releases, PyPI and Marketplace listings after maintainer setup.
-- Investigate editor integration and a local interactive dashboard if users request them.
+- Expand the local VS Code report viewer based on user feedback; consider an interactive dashboard.
 
 No date, adoption or security guarantees are implied.
