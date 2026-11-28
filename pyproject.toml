@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "actionready"
-version = "0.2.1"
-description = "Offline GitHub Actions policy readiness and migration audit"
+version = "0.3.0"
+description = "Static GitHub Actions security and migration readiness checks"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -14,8 +14,12 @@ keywords = ["github-actions", "security", "ci", "lockfile"]
 classifiers = ["Development Status :: 3 - Alpha", "Environment :: Console", "Programming Language :: Python :: 3", "Topic :: Security"]
 dependencies = ["PyYAML>=6.0.1,<7"]
 
+[project.optional-dependencies]
+github-app = ["cryptography>=50.0.2,<51"]
+
 [project.urls]
 Homepage = "https://github.com/buurosaaqi-dev/ActionReady"
+Documentation = "https://actionready.nexusapk.me"
 Issues = "https://github.com/buurosaaqi-dev/ActionReady/issues"
 [project.scripts]
 actionready = "actionready.cli:main"

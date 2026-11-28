@@ -9,9 +9,11 @@
 
 # ActionReady
 
-[Quick start](#install-and-run) · [Integrations](docs/integrations.md) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
+[![Install ActionReady](https://img.shields.io/badge/Install%20ActionReady-GitHub%20App-238636?style=for-the-badge)](https://github.com/apps/actionready-security/installations/new)
 
-**A read-only, offline GitHub Actions policy readiness and migration audit.**
+[Quick start](#install-and-run) · [GitHub App guide](docs/github-app.md) · [Integrations](docs/integrations.md) · [Security](SECURITY.md)
+
+**Static security and migration readiness checks for GitHub Actions.** Run the CLI offline or install the GitHub App to receive advisory Checks after the scheduled service is enabled.
 
 ActionReady helps maintainers inventory workflows affected by event-policy changes, review broad token permissions, and plan dependency-lockfile adoption. It complements GitHub Policy Insights, actionlint, zizmor and the official `gh actions-lock` extension; it does not replace them.
 
@@ -54,9 +56,11 @@ actionready . --format sarif --fail-on none > actionready.sarif
 
 Open the HTML report locally for an accessible summary and remediation guidance. SARIF 2.1.0 output is file-level; hosted code scanning ingestion must be configured and tested separately. Docker and pre-commit support are documented in [the integration guide](docs/integrations.md).
 
+When installing ActionReady Security, choose **Only select repositories** and authorize the repositories you want scanned. Once scheduled publishing is enabled, the first Check appears after the next successful run. GitHub can delay scheduled jobs. Open the scanned default-branch commit and select **Checks → ActionReady / Workflow Readiness**. See the [GitHub App installation, permissions and privacy guide](docs/github-app.md).
+
 ## Editor and publishing
 
-The repository includes a local [VS Code report viewer](editors/vscode), static [project website source](docs/index.html) and [maintainer publishing checklist](docs/publishing.md). The viewer imports JSON without executing commands. Hosted Marketplace, Pages and PyPI availability depend on actual publication and account setup.
+The local VS Code viewer imports JSON without executing commands. See the [VS Code viewer](editors/vscode), [project website](https://actionready.nexusapk.me) and [distribution status](docs/publishing.md).
 
 ## Checks
 
@@ -64,7 +68,7 @@ The repository includes a local [VS Code report viewer](editors/vscode), static 
 | --- | --- |
 | AR000 | Scan incomplete: unsupported or invalid workflow input |
 | AR101 | Potential public-repository event-policy impact |
-| AR102 | Privileged trigger explicitly checks out a pull-request ref |
+| AR102 | Privileged trigger explicitly checks out a pull-request ref or head repository |
 | AR201 | No explicit workflow-level token permissions |
 | AR202 | Workflow/job specifies write-all |
 | AR301 | Remote dependency reference is not a full SHA and no structurally valid direct lock entry applies |
@@ -90,11 +94,12 @@ The repository ships a composite action (`action.yml`) and its own CI workflow. 
 
 ## Limitations
 
-This is alpha software, not a complete security scanner or a guarantee that CI will run. It checks direct workflow YAML files only; it does not evaluate expressions, inspect transitive/local actions, verify remote commit reachability or complete/transitive lockfile coverage, resolve dependency commits, infer effective token permissions, inspect live repository policies, or apply fixes. A missing finding is not proof of safety. YAML aliases, duplicate keys, symlinked workflow files/directories, oversized files and excessive nesting are intentionally rejected rather than silently analyzed. It never executes scanned workflows or contacts the network. Use only a trusted Python environment; avoid scanning concurrently modified untrusted directories.
+ActionReady checks direct workflow YAML files and recognized lockfile entries. Expression evaluation, transitive or local actions, effective token scopes and inherited GitHub policies are outside the analysis. The CLI runs offline and the App reads workflow files through GitHub's API. Both reject unsupported input such as aliases, duplicate keys, symlinks, oversized files and excessive nesting. Use a trusted Python environment and a stable local checkout. Findings are advisory.
 
 ## Development
 
 ```sh
+python -m pip install '.[github-app]'
 python -m unittest discover -s tests -v
 ```
 

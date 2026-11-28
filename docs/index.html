@@ -1,16 +1,55 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="ActionReady: offline GitHub Actions policy and migration readiness checks.">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="ActionReady checks GitHub Actions workflow permissions, dependencies, and migration readiness.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'">
-<title>ActionReady — Secure workflows. Confident releases.</title><link rel="stylesheet" href="style.css"></head>
-<body><main><header><nav><strong>ActionReady</strong><a href="https://github.com/buurosaaqi-dev/ActionReady">GitHub ↗</a></nav>
-<div class="hero"><p class="eyebrow">OPEN SOURCE · OFFLINE · APACHE-2.0</p><h1>Secure workflows.<br>Confident releases.</h1><p>Identify GitHub Actions policy risks, review permissions and inspect dependency lockfile structure before CI disruptions.</p><a class="cta" href="https://github.com/buurosaaqi-dev/ActionReady#install-and-run">Get started</a> <a href="https://github.com/buurosaaqi-dev/ActionReady/releases">Releases</a></div></header>
-<section><h2>Designed for maintainers</h2><div class="cards"><article><h3>Policy readiness</h3><p>Inventory workflows affected by event policies and get migration guidance.</p></article><article><h3>Dependency review</h3><p>Check direct references and recognized lockfile structure; remote verification remains separate.</p></article><article><h3>Portable reports</h3><p>Text, JSON, static HTML and SARIF. No telemetry or workflow execution.</p></article></div></section>
-<section><h2>Try it locally</h2><pre><code>git clone https://github.com/buurosaaqi-dev/ActionReady.git
+<title>ActionReady · GitHub Actions workflow readiness</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <nav aria-label="Project"><strong>ActionReady</strong><a href="https://github.com/buurosaaqi-dev/ActionReady">Source on GitHub ↗</a></nav>
+    <div class="hero">
+      <h1>GitHub Actions workflow readiness</h1>
+      <p>Review workflow permissions, action references and migration risks. Install the GitHub App for scheduled advisory Checks, or scan a checkout offline with the CLI.</p>
+      <div class="links">
+        <a class="cta" href="https://github.com/apps/actionready-security/installations/new">Install ActionReady</a>
+        <a href="#local-demo">Try the CLI</a>
+        <a href="https://github.com/buurosaaqi-dev/ActionReady/releases">Releases</a>
+      </div>
+      <p class="availability">Checks start after the scheduler is enabled and your repository's first successful scan. The schedule runs every six hours and GitHub can delay jobs.</p>
+    </div>
+  </header>
+  <section>
+    <h2>What ActionReady checks</h2>
+    <div class="cards">
+      <article><h3>Policy readiness</h3><p>Identify public workflows that may be affected by event policy changes and review the migration guidance.</p></article>
+      <article><h3>Permissions and dependencies</h3><p>Find explicit write-all grants, privileged checkout patterns, mutable action references and recognized lockfile entries.</p></article>
+      <article><h3>Reports</h3><p>Open the advisory Check on the scanned commit. The CLI also exports text, JSON, HTML and SARIF.</p></article>
+    </div>
+  </section>
+  <section>
+    <h2>Connect a repository</h2>
+    <p>In the installation dialog, choose <strong>Only select repositories</strong>. After the first successful scan, open the default-branch commit and select <strong>Checks → ActionReady / Workflow Readiness</strong>.</p>
+    <p>The App reads workflow files and writes Checks in the selected repositories. It never executes the scanned workflows. Review requested permissions, privacy and uninstall steps in the <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/docs/github-app.md">GitHub App guide</a>.</p>
+  </section>
+  <section id="local-demo">
+    <h2>Try the synthetic example</h2>
+    <p>Use Python 3.10 or later in a virtual environment. The example files contain intentional warnings and are safe to analyze locally.</p>
+    <pre><code>git clone https://github.com/buurosaaqi-dev/ActionReady.git
 cd ActionReady
-python -m venv .venv
-# Activate the virtual environment first
 python -m pip install .
-actionready . --visibility public</code></pre><p>Requires Python 3.10+. See the <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/docs/integrations.md">integration guide</a> and <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/docs/architecture.md">architecture</a>.</p></section>
-<section><h2>Help improve ActionReady</h2><p>Try a synthetic or authorized local repository. Share reproducible feedback without secrets or private workflow content.</p><a href="https://github.com/buurosaaqi-dev/ActionReady/issues">Report an issue</a></section>
-<footer>Independent alpha software. Static findings are advisory, not a guarantee of safety or hosted policy behavior. <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/LICENSE">License</a></footer></main></body></html>
+actionready examples/demo --visibility public --fail-on none</code></pre>
+  </section>
+  <section>
+    <h2>Share feedback</h2>
+    <p>Report bugs, request features or volunteer for the pilot. Use synthetic examples and keep secrets and private workflow content out of public issues.</p>
+    <a href="https://github.com/buurosaaqi-dev/ActionReady/issues/new/choose">Choose an issue template</a>
+  </section>
+  <footer>Independent open-source software. Findings are advisory. <a href="https://github.com/buurosaaqi-dev/ActionReady/blob/main/LICENSE">Apache-2.0 license</a></footer>
+</main>
+</body>
+</html>

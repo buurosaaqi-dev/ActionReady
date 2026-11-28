@@ -36,6 +36,12 @@ class ScanTests(unittest.TestCase):
         self.put(BASE.replace('permissions: {}\n','')); self.assertIn('AR201',self.rules())
     def test_untrusted_ref(self):
         self.put(BASE+'        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n'); self.assertIn('AR102',self.rules())
+    def test_privileged_head_repository_checkout(self):
+        workflow = BASE + '        with:\n          repository: ${{ github.event.pull_request.head.repo.full_name }}\n'
+        self.put(workflow)
+        self.assertIn('AR102', self.rules())
+        self.put(workflow.replace('on: pull_request_target', 'on: pull_request'))
+        self.assertNotIn('AR102', self.rules())
     def test_missing_lock(self):
         self.put(); self.assertTrue({'AR301','AR302'} <= self.rules())
     def test_lock_exists_not_verified(self):
@@ -51,6 +57,9 @@ class ScanTests(unittest.TestCase):
         self.assertTrue({'AR305','AR301'} <= self.rules())
     def test_missing_event(self):
         self.put(BASE.replace('on: pull_request_target\n',''))
+        self.assertTrue(scan(self.root).incomplete)
+    def test_malformed_event_list_is_incomplete(self):
+        self.put(BASE.replace('on: pull_request_target', 'on: [push, true]'))
         self.assertTrue(scan(self.root).incomplete)
     def test_pinned_ref(self):
         self.put(BASE.replace('@v4','@'+'a'*40)); self.assertNotIn('AR301',self.rules())

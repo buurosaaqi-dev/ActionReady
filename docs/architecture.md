@@ -17,6 +17,8 @@ flowchart TD
 - `scanner.py`: workflow inventory and rule evaluation; no execution of input code.
 - `reports.py`: SARIF and escaped inert HTML.
 - `cli.py`: input validation, output selection and exit thresholds.
+- `github_api.py`: bounded GitHub.com REST requests, App JWTs and installation credentials.
+- `github_app.py`: installation discovery, workflow snapshot staging and GitHub Checks. It passes a private temporary directory with regular workflow and lock files to the same scanner. See the [GitHub App deployment guide](github-app.md).
 
 ## Trust boundaries
 

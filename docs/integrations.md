@@ -1,5 +1,9 @@
 # Integrations
 
+## GitHub App
+
+ActionReady Security discovers repositories that opted in through a GitHub App installation. A scheduled workflow in the ActionReady repository analyzes workflow files through the GitHub API and publishes advisory Checks. Follow the [installation and deployment guide](github-app.md).
+
 ## GitHub Actions
 
 The composite action supports existing visibility, event-policy and fail-on inputs. Use a reviewed full commit SHA for external references; replace the placeholder below with the actual published commit. A consuming workflow should use least-privilege permissions and a trusted Python runtime.
@@ -58,4 +62,4 @@ repos:
 
 ## Other CI systems
 
-After checkout and Python installation, invoke the CLI with the desired threshold. The JSON and SARIF outputs can be archived by your CI provider. No specific GitLab, editor, marketplace or external publishing integration has been released yet.
+After checkout and Python installation, invoke the CLI with the desired threshold. Your CI provider can archive the JSON and SARIF reports. The VS Code viewer consumes JSON. See [distribution status](publishing.md) for published artifacts and account requirements.

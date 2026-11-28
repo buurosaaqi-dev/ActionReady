@@ -1,0 +1,76 @@
+name: ActionReady GitHub App
+on:
+  schedule:
+    - cron: '23 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      all_installations:
+        description: Scan all installations when repository and installation IDs are empty
+        type: boolean
+        default: false
+      repository_id:
+        description: Optional numeric ID of an authorized repository
+        type: string
+      installation_id:
+        description: Optional numeric ID of an active installation
+        type: string
+      dry_run:
+        description: Scan without creating or updating Checks
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: actionready-github-app
+  cancel-in-progress: false
+jobs:
+  scan:
+    if: >-
+      github.repository == 'buurosaaqi-dev/ActionReady' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' || vars.ACTIONREADY_APP_ENABLED == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: actionready-github-app
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Install ActionReady with GitHub App support
+        run: |
+          python -I -m pip install --require-hashes --only-binary=:all: -r .github/requirements-actionready-app.txt
+          python -I -m pip install --no-build-isolation --no-deps '.[github-app]'
+          python -I -m pip check
+      - name: Scan installations
+        working-directory: ${{ runner.temp }}
+        env:
+          ACTIONREADY_APP_PRIVATE_KEY: ${{ secrets.ACTIONREADY_APP_PRIVATE_KEY }}
+          SCAN_DRY_RUN: ${{ inputs.dry_run }}
+          SCAN_ALL_INSTALLATIONS: ${{ inputs.all_installations }}
+          SCAN_REPOSITORY_ID: ${{ inputs.repository_id }}
+          SCAN_INSTALLATION_ID: ${{ inputs.installation_id }}
+        run: |
+          args=()
+          if [[ "$SCAN_DRY_RUN" == "true" ]]; then args+=(--dry-run); fi
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" ]]; then
+            args+=(--skip-unchanged)
+          elif [[ -n "$SCAN_REPOSITORY_ID" || -n "$SCAN_INSTALLATION_ID" ]]; then
+            if [[ "$SCAN_ALL_INSTALLATIONS" == "true" ]]; then
+              echo 'Clear all_installations when using an explicit selector.'
+              exit 2
+            fi
+            if [[ -n "$SCAN_REPOSITORY_ID" ]]; then
+              [[ "$SCAN_REPOSITORY_ID" =~ ^[1-9][0-9]{0,18}$ ]] || { echo 'Invalid repository ID.'; exit 2; }
+              args+=(--repository-id "$SCAN_REPOSITORY_ID")
+            fi
+            if [[ -n "$SCAN_INSTALLATION_ID" ]]; then
+              [[ "$SCAN_INSTALLATION_ID" =~ ^[1-9][0-9]{0,18}$ ]] || { echo 'Invalid installation ID.'; exit 2; }
+              args+=(--installation-id "$SCAN_INSTALLATION_ID")
+            fi
+          elif [[ "$SCAN_ALL_INSTALLATIONS" != "true" ]]; then
+            args+=(--repository "$GITHUB_REPOSITORY")
+          fi
+          exec python -I -m actionready.github_app "${args[@]}"

@@ -2,9 +2,15 @@
   "name": "actionready-report",
   "displayName": "ActionReady Report Viewer",
   "description": "Inspect local ActionReady JSON readiness reports without executing workflows.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "publisher": "buurosaaqi-dev",
   "license": "Apache-2.0",
+  "icon": "icon.png",
+  "homepage": "https://actionready.nexusapk.me",
+  "bugs": {
+    "url": "https://github.com/buurosaaqi-dev/ActionReady/issues"
+  },
+  "keywords": ["github actions", "security", "sarif", "workflow"],
   "engines": {
     "vscode": "^1.85.0"
   },

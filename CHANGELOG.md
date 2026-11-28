@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add ActionReady Security GitHub App authentication, authorized repository discovery, and opt-in scheduled scanning through GitHub Actions.
+- Publish advisory workflow readiness Checks on the analyzed default-branch commit. Dry runs and targeted scans support deployment verification.
+- Verify Git blob contents and installation token permissions. Revoke tokens when possible and enforce bounded retries, pagination and resource use.
+- Flag privileged checkout of a pull request's head repository and report malformed event lists as incomplete.
+- Add installation, privacy, operations, rollback and pilot documentation. Package the CLI and VS Code viewer through reviewed release automation.
+
 ## 0.2.1 (security hardening)
 - Isolate composite-action Python execution from checkout module imports.
 - Bound total scan bytes and findings; reject invalid Unicode inputs.
