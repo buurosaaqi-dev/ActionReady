@@ -7,6 +7,9 @@ from .models import Finding, Report
 from .lockfile import Lockfile
 
 MAX_WORKFLOWS = 1000
+MAX_TOTAL_BYTES = 32 * 1024 * 1024
+MAX_FINDINGS = 10000
+MAX_LOCATION = 1024
 SHA = re.compile(r'[0-9a-fA-F]{40}')
 
 def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
@@ -14,7 +17,12 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
     folder = root / '.github' / 'workflows'
     report = Report(0, [])
     def add(rule, level, file, loc, message, guidance):
-        report.findings.append(Finding(rule, level, file, loc, message, guidance))
+        if len(report.findings) >= MAX_FINDINGS - 1:
+            if len(report.findings) == MAX_FINDINGS - 1:
+                report.findings.append(Finding('AR000', 'error', file, '', 'Finding limit reached.', 'Scan a smaller checkout; results are incomplete.'))
+            report.incomplete = True
+            return
+        report.findings.append(Finding(rule, level, file, loc[:MAX_LOCATION], message, guidance))
     if not root.is_dir():
         raise ValueError('repository path is not a directory')
     if (root / '.github').is_symlink() or folder.is_symlink():
@@ -26,20 +34,34 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
     lockfile = Lockfile.load(lock) if lock_present else None
     if lockfile is not None and lockfile.error:
         add('AR304', 'warning', lock.relative_to(root).as_posix(), '', 'Lockfile structure could not be verified.', 'Regenerate with the official gh actions-lock extension; do not edit by hand.')
-    paths = sorted(p for p in folder.iterdir() if p.suffix in ('.yaml', '.yml'))
-    if len(paths) > MAX_WORKFLOWS:
-        raise ValueError('too many workflows (limit 1000)')
+    paths = []
+    for candidate in folder.iterdir():
+        if candidate.suffix in ('.yaml', '.yml'):
+            paths.append(candidate)
+            if len(paths) > MAX_WORKFLOWS:
+                raise ValueError('too many workflows (limit 1000)')
+    paths.sort()
+    total_bytes = 0
     for path in paths:
+        if len(report.findings) >= MAX_FINDINGS:
+            break
         file = path.relative_to(root).as_posix()
         report.workflows += 1
         try:
             if path.is_symlink() or not path.is_file():
                 raise ValueError('not a regular non-symlink file')
+            file.encode('utf-8')
+            total_bytes += path.stat().st_size
+            if total_bytes > MAX_TOTAL_BYTES:
+                report.incomplete = True
+                add('AR000', 'error', file, '', 'Aggregate workflow byte limit reached.', 'Scan a smaller checkout; results are incomplete.')
+                break
             doc = read_yaml(path)
             if not isinstance(doc, dict) or not isinstance(doc.get('jobs'), dict):
                 raise ValueError('expected workflow mapping with jobs')
         except (OSError, ValueError, yaml.YAMLError, RecursionError):
             report.incomplete = True
+            file = file.encode('utf-8', 'backslashreplace').decode('utf-8')
             add('AR000', 'error', file, '', 'Workflow could not be safely parsed.', 'Check YAML syntax, file size, aliases and duplicate keys; review manually.')
             continue
         events = doc.get('on', [])

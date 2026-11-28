@@ -18,11 +18,13 @@ runs:
   steps:
     - name: Install ActionReady
       shell: bash
-      run: python -m pip install "$GITHUB_ACTION_PATH"
+      working-directory: ${{ runner.temp }}
+      run: python -I -m pip install "$GITHUB_ACTION_PATH"
     - name: Scan checked-out repository
       shell: bash
       env:
         AR_VISIBILITY: ${{ inputs.visibility }}
         AR_EVENT_POLICY: ${{ inputs.event-policy }}
         AR_FAIL_ON: ${{ inputs.fail-on }}
-      run: python -m actionready --visibility "$AR_VISIBILITY" --event-policy "$AR_EVENT_POLICY" --fail-on "$AR_FAIL_ON" -- "$GITHUB_WORKSPACE"
+      working-directory: ${{ runner.temp }}
+      run: python -I -m actionready --visibility "$AR_VISIBILITY" --event-policy "$AR_EVENT_POLICY" --fail-on "$AR_FAIL_ON" -- "$GITHUB_WORKSPACE"

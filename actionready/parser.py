@@ -31,6 +31,9 @@ def read_yaml(path):
     # Reject aliases to bound expansion; report incomplete rather than silently skip.
     depth = 0
     for event in yaml.parse(data, Loader=WorkflowLoader):
+        if isinstance(event, yaml.ScalarEvent):
+            # Surrogate code points are not valid Unicode scalar values.
+            event.value.encode('utf-8')
         if isinstance(event, yaml.AliasEvent):
             raise ValueError('YAML aliases are not supported by this scanner')
         if isinstance(event, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
