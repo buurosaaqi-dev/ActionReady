@@ -1,0 +1,23 @@
+name: Bug report
+description: Report a reproducible scanner defect
+title: "[Bug] "
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal synthetic reproduction
+      description: Do not include secrets or private workflow content.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ActionReady version and OS
+    validations:
+      required: true

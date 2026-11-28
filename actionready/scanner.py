@@ -1,68 +1,13 @@
 """Local, conservative workflow inspection. No repository code is executed."""
-from dataclasses import asdict, dataclass
 from pathlib import Path
 import re
 import yaml
+from .parser import read_yaml
+from .models import Finding, Report
+from .lockfile import Lockfile
 
-MAX_BYTES = 1024 * 1024
 MAX_WORKFLOWS = 1000
-SHA = re.compile(r"[0-9a-fA-F]{40}\Z")
-
-class WorkflowLoader(yaml.SafeLoader):
-    """Use YAML 1.2 boolean behavior for keys such as 'on'."""
-WorkflowLoader.yaml_implicit_resolvers = {
-    k: [(tag, rx) for tag, rx in v if tag != 'tag:yaml.org,2002:bool']
-    for k, v in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
-WorkflowLoader.add_implicit_resolver('tag:yaml.org,2002:bool', re.compile(r'^(?:true|false|True|False|TRUE|FALSE)$'), list('tTfF'))
-
-def mapping(loader, node, deep=False):
-    result = {}
-    for k, v in node.value:
-        key = loader.construct_object(k, deep=deep)
-        if not isinstance(key, (str, int, float, bool, type(None))):
-            raise yaml.YAMLError('unsupported mapping key')
-        if key in result:
-            raise yaml.YAMLError('duplicate mapping key')
-        result[key] = loader.construct_object(v, deep=deep)
-    return result
-WorkflowLoader.add_constructor('tag:yaml.org,2002:map', mapping)
-
-@dataclass(frozen=True)
-class Finding:
-    rule: str
-    level: str
-    file: str
-    location: str
-    message: str
-    guidance: str
-
-@dataclass
-class Report:
-    workflows: int
-    findings: list[Finding]
-    incomplete: bool = False
-    def to_dict(self):
-        return {'schema_version': 1, 'workflows': self.workflows, 'incomplete': self.incomplete,
-                'findings': [asdict(f) for f in self.findings]}
-
-def read_yaml(path):
-    with path.open('rb') as handle:
-        data = handle.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise ValueError('workflow exceeds 1 MiB')
-    # Reject aliases to bound expansion; report incomplete rather than silently skip.
-    depth = 0
-    for event in yaml.parse(data, Loader=WorkflowLoader):
-        if isinstance(event, yaml.AliasEvent):
-            raise ValueError('YAML aliases are not supported by this scanner')
-        if isinstance(event, (yaml.MappingStartEvent, yaml.SequenceStartEvent)):
-            depth += 1
-            if depth > 64:
-                raise ValueError('YAML nesting exceeds 64 levels')
-        elif isinstance(event, (yaml.MappingEndEvent, yaml.SequenceEndEvent)):
-            depth -= 1
-    return yaml.load(data, Loader=WorkflowLoader)
+SHA = re.compile(r'[0-9a-fA-F]{40}')
 
 def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
     root = root.resolve()
@@ -78,6 +23,9 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
         return report
     lock = folder / 'actions.lock'
     lock_present = not lock.is_symlink() and lock.is_file()
+    lockfile = Lockfile.load(lock) if lock_present else None
+    if lockfile is not None and lockfile.error:
+        add('AR304', 'warning', lock.relative_to(root).as_posix(), '', 'Lockfile structure could not be verified.', 'Regenerate with the official gh actions-lock extension; do not edit by hand.')
     paths = sorted(p for p in folder.iterdir() if p.suffix in ('.yaml', '.yml'))
     if len(paths) > MAX_WORKFLOWS:
         raise ValueError('too many workflows (limit 1000)')
@@ -95,6 +43,9 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
             add('AR000', 'error', file, '', 'Workflow could not be safely parsed.', 'Check YAML syntax, file size, aliases and duplicate keys; review manually.')
             continue
         events = doc.get('on', [])
+        if not isinstance(events, (str, list, dict)) or not events:
+            report.incomplete = True
+            add('AR000','error',file,'on','Missing or invalid event declaration.','Review workflow syntax.')
         triggers = {events} if isinstance(events, str) else set(x for x in events if isinstance(x, str)) if isinstance(events, (dict, list)) else set()
         privileged = 'pull_request_target' in triggers
         if privileged and visibility in ('public', 'unknown'):
@@ -144,10 +95,12 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
                 if not reusable:
                     has_remote = True
                 if not SHA.fullmatch(ref):
-                    if reusable or not lock_present:
+                    if reusable or lockfile is None or not lockfile.covers(file, uses):
                         add('AR301','info',file,uloc,'Remote dependency uses a non-SHA reference.','Review dependency; pin to a verified commit or use applicable official workflow dependency locking.')
                     else:
-                        add('AR303','info',file,uloc,'Non-SHA action reference; lockfile exists but coverage is unverified.','Run gh actions-lock --verify using the official authenticated extension and review the result.')
+                        add('AR303','info',file,uloc,'Non-SHA action reference has a structurally valid direct lock entry; remote identity and transitive coverage are unverified.','Run gh actions-lock --verify using the official authenticated extension and review the result.')
+        if has_remote and lockfile is not None and not lockfile.error and file not in lockfile.workflows:
+            add('AR305','info',file,'','Workflow is not onboarded to dependency locking.','Use the official extension to onboard this workflow if required.')
         if has_remote and not lock_present:
             add('AR302','info',file,'','No regular actions.lock file found for this repository.','Consider official workflow dependency locking; missing lockfile is not proof of a policy violation.')
     return report

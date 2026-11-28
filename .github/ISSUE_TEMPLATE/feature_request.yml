@@ -1,0 +1,11 @@
+name: Feature request
+description: Suggest a useful readiness or migration improvement
+title: "[Feature] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and desired behavior
+      description: Include official documentation or a synthetic example if available.
+    validations:
+      required: true

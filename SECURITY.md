@@ -1,3 +1,5 @@
 # Security policy
 
-The current supported release is 0.1.x. Report security issues through GitHub private vulnerability reporting once the maintainer enables it. If unavailable, request a private contact channel without posting exploit details or credentials publicly. Use minimal synthetic reproductions. The scanner is read-only and offline by design; do not treat its findings as proof of exploitation or a complete security audit.
+ActionReady is alpha software. Report vulnerabilities through GitHub private vulnerability reporting if enabled; otherwise request a private contact channel without posting exploit details or credentials publicly. Use a minimal synthetic reproduction.
+
+The scanner is read-only and offline by design, but package installation and container builds can need network access. Avoid concurrent modification of scanned directories. Never treat a missing finding as proof of safety. See [trust boundaries and limitations](docs/architecture.md#trust-boundaries).
