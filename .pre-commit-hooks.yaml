@@ -1,0 +1,6 @@
+- id: actionready
+  name: ActionReady workflow readiness
+  entry: actionready . --fail-on warning
+  language: python
+  pass_filenames: false
+  files: ^\.github/workflows/

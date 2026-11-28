@@ -7,7 +7,7 @@ from .models import Finding, Report
 from .lockfile import Lockfile
 
 MAX_WORKFLOWS = 1000
-SHA = re.compile(r'[0-9a-fA-F]{40}\\Z')
+SHA = re.compile(r'[0-9a-fA-F]{40}')
 
 def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
     root = root.resolve()

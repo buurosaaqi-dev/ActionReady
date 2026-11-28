@@ -1,5 +1,8 @@
 name: ActionReady
 description: Read-only GitHub Actions readiness audit
+branding:
+  icon: shield
+  color: green
 inputs:
   visibility:
     description: Repository visibility (public, private, internal, unknown)

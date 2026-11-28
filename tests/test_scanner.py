@@ -61,7 +61,12 @@ class ScanTests(unittest.TestCase):
     def test_alias(self):
         self.put('on: &a push\njobs: {x: *a}'); self.assertTrue(scan(self.root).incomplete)
     def test_symlink(self):
-        target=self.root/'external.yml'; target.write_text(BASE); (self.folder/'test.yml').symlink_to(target); self.assertTrue(scan(self.root).incomplete)
+        target=self.root/'external.yml'; target.write_text(BASE)
+        try:
+            (self.folder/'test.yml').symlink_to(target)
+        except OSError:
+            self.skipTest('symlink creation unavailable')
+        self.assertTrue(scan(self.root).incomplete)
     def test_no_workflows(self):
         self.assertEqual(scan(self.root).workflows,0)
     def test_cli_json_and_threshold(self):
