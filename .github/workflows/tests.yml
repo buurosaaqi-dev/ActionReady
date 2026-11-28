@@ -112,6 +112,8 @@ jobs:
               raise SystemExit("Fixable high/critical image vulnerabilities must be reviewed.")
           PY
       - name: Secret scan (tracked working tree, no secret values printed)
+        if: ${{ !cancelled() }}
+        id: secret-scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
         with:
           scan-type: fs
@@ -123,6 +125,7 @@ jobs:
           exit-code: '0'
           cache: false
       - name: Count secret findings without printing values
+        if: ${{ !cancelled() && steps.secret-scan.outcome == 'success' }}
         run: |
           python - <<'PY'
           import json
