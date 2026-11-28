@@ -2,7 +2,7 @@
   "name": "actionready-report",
   "displayName": "ActionReady Report Viewer",
   "description": "Inspect local ActionReady JSON readiness reports without executing workflows.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "buurosaaqi-dev",
   "license": "Apache-2.0",
   "engines": {
