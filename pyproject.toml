@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "actionready"
+version = "0.1.0"
+description = "Offline GitHub Actions policy readiness and migration audit"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "Apache-2.0"}
+dependencies = ["PyYAML>=6.0.1,<7"]
+[project.scripts]
+actionready = "actionready.cli:main"
+[tool.setuptools.packages.find]
+include = ["actionready*"]

@@ -1,0 +1,9 @@
+name: Synthetic migration example
+on: pull_request_target
+permissions: write-all
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo 'Synthetic demo; do not deploy this example.'
