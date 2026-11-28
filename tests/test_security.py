@@ -66,8 +66,13 @@ class SecurityRegressionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d); folder = root / ".github/workflows"; folder.mkdir(parents=True)
             raw = os.fsencode(folder) + b"/bad-\xff.yml"
-            with open(raw, "wb") as handle:
-                handle.write(WORKFLOW.encode())
+            try:
+                with open(raw, "wb") as handle:
+                    handle.write(WORKFLOW.encode())
+            except OSError as exc:
+                if exc.errno in (__import__("errno").EILSEQ, __import__("errno").EINVAL):
+                    self.skipTest("Filesystem rejects non-Unicode filenames")
+                raise
             report = scan(root)
             self.assertTrue(report.incomplete)
             html_report(report).encode("utf-8")
