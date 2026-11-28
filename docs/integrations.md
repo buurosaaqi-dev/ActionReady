@@ -1,5 +1,9 @@
 # Integrations
 
+## GitHub App
+
+ActionReady Security discovers repositories that opted in through a GitHub App installation. A scheduled workflow in the ActionReady repository analyzes workflow files through the GitHub API and publishes advisory Checks. Follow the [installation and deployment guide](github-app.md).
+
 ## GitHub Actions
 
 The composite action supports existing visibility, event-policy and fail-on inputs. Use a reviewed full commit SHA for external references; replace the placeholder below with the actual published commit. A consuming workflow should use least-privilege permissions and a trusted Python runtime.
