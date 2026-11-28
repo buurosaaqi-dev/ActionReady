@@ -29,24 +29,32 @@ class APIError(GitHubError):
         self.status = status
 
 
+class InvalidResponse(GitHubError):
+    """GitHub returned data that cannot be safely used."""
+
+
+class InstallationUnavailable(GitHubError):
+    """Stop using this installation while allowing other installations to run."""
+
+
 class RunLimit(Exception):
     """Stop the run when another request would exceed a shared limit."""
 
 
 def as_object(value):
     if not isinstance(value, dict):
-        raise GitHubError("Unexpected GitHub response object.")
+        raise InvalidResponse("Unexpected GitHub response object.")
     return value
 
 
 def as_list(value):
     if not isinstance(value, list):
-        raise GitHubError("Unexpected GitHub response list.")
+        raise InvalidResponse("Unexpected GitHub response list.")
     return value
 
 
 def positive_id(value):
-    if type(value) is not int or value <= 0:
+    if type(value) is not int or not 0 < value < 2**63:
         raise GitHubError("Invalid GitHub identifier.")
     return value
 
@@ -133,11 +141,11 @@ class GitHubAPI:
                 continue
             if 200 <= status < 300:
                 if len(data) > MAX_RESPONSE_BYTES:
-                    raise GitHubError("GitHub response size limit reached.")
+                    raise InvalidResponse("GitHub response size limit reached.")
                 try:
                     parsed = json.loads(data) if data else None
                 except (ValueError, RecursionError):
-                    raise GitHubError("Invalid GitHub JSON response.") from None
+                    raise InvalidResponse("Invalid GitHub JSON response.") from None
                 return parsed, response_headers.get("Link", "")
             delay = self._rate_delay(status, response_headers, data)
             if delay is not None:
@@ -175,12 +183,14 @@ class AppAuth:
     def __init__(self, app_id, private_key, *, clock=time.time):
         self.app_id = positive_id(app_id)
         self.clock = clock
+        if len(private_key) > 16 * 1024:
+            raise GitHubError("GitHub App private key exceeds the input size limit.")
         try:
             self.key = serialization.load_pem_private_key(private_key.encode("ascii"), password=None)
         except (ValueError, TypeError, UnsupportedAlgorithm):
             raise GitHubError("Expected an unencrypted GitHub App RSA private key.") from None
-        if not isinstance(self.key, rsa.RSAPrivateKey) or self.key.key_size < 2048:
-            raise GitHubError("Expected a GitHub App RSA key of at least 2048 bits.")
+        if not isinstance(self.key, rsa.RSAPrivateKey) or not 2048 <= self.key.key_size <= 4096:
+            raise GitHubError("Expected a GitHub App RSA key between 2048 and 4096 bits.")
         self._jwt = ""
         self._expires = 0
 
@@ -208,7 +218,7 @@ class Installation:
         self._token = ""
         self._expires = 0
 
-    def _refresh(self):
+    def _exchange(self):
         data, _ = self.api.request(
             "POST", f"/app/installations/{self.id}/access_tokens", self.auth.token(),
             {"permissions": self.permissions},
@@ -224,9 +234,20 @@ class Installation:
             self._expires = timestamp.timestamp()
         except (AttributeError, ValueError, OverflowError):
             raise GitHubError("Invalid installation token expiry.") from None
-        if self._expires <= self.api.wall_clock():
-            raise GitHubError("GitHub returned an expired installation token.")
+        if not self.api.wall_clock() < self._expires <= self.api.wall_clock() + 3660:
+            raise GitHubError("GitHub returned an installation token with an invalid lifetime.")
         self._token = token
+        permissions = as_object(data.get("permissions"))
+        effective = {key: value for key, value in permissions.items() if (key, value) != ("metadata", "read")}
+        if effective != self.permissions:
+            raise GitHubError("GitHub returned unexpected installation token permissions.")
+
+    def _refresh(self):
+        try:
+            self.close()
+            self._exchange()
+        except GitHubError as exc:
+            raise InstallationUnavailable(f"Installation token exchange failed. {exc}") from None
 
     def request(self, method, path, body=None):
         if not self._token or self.api.wall_clock() >= self._expires - 60:
@@ -236,8 +257,17 @@ class Installation:
         except APIError as exc:
             if exc.status != 401:
                 raise
+        # GitHub rejected this credential. A single exchange can recover from
+        # expiration or a permission change without reusing the old token.
+        self._token = ""
         self._refresh()
-        return self.api.request(method, path, self._token, body)
+        try:
+            return self.api.request(method, path, self._token, body)
+        except APIError as exc:
+            if exc.status == 401:
+                self._token = ""
+                raise InstallationUnavailable("GitHub rejected a freshly exchanged installation token.") from None
+            raise
 
     def get(self, path):
         return self.request("GET", path)
@@ -246,4 +276,8 @@ class Installation:
         # Best effort. GitHub also expires installation tokens automatically.
         token, self._token = self._token, ""
         if token and self.api.wall_clock() < self._expires:
-            self.api.request("DELETE", "/installation/token", token)
+            try:
+                self.api.request("DELETE", "/installation/token", token)
+            except APIError as exc:
+                if exc.status not in (401, 404):
+                    raise

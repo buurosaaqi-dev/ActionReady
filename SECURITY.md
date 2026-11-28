@@ -2,6 +2,6 @@
 
 ActionReady is alpha software. Report vulnerabilities through GitHub private vulnerability reporting if enabled; otherwise request a private contact channel without posting exploit details or credentials publicly. Use a minimal synthetic reproduction.
 
-The scanner is read-only and offline by design, but package installation and container builds can need network access. Avoid concurrent modification of scanned directories. Never treat a missing finding as proof of safety. See [trust boundaries and limitations](docs/architecture.md#trust-boundaries).
+The CLI scanner is read-only and offline. The App uses the same scanner on snapshots read from GitHub, with a separate token for each installation. See the [trust boundaries](docs/architecture.md#trust-boundaries) and [incident response instructions](docs/operations.md#incident-response).
 
-Prefer v0.2.1 or later once published. Earlier versions of the composite action are superseded by the isolated invocation. CI includes dependency advisory checks and bounded synthetic input testing. Container and secret scans are scoped to the built image and checked-out tree; they do not prove the absence of vulnerabilities or leaked credentials in history.
+Prefer a reviewed release at v0.2.1 or later. CI runs dependency advisory checks, bounded synthetic input testing, built-image vulnerability scanning and working-tree secret scanning. The container inventory includes unfixed findings. For deployment, retain the latest security-gate artifact and review the [container advisory procedure](docs/operations.md#dependency-updates-and-container-advisories).

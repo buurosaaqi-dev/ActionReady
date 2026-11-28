@@ -65,10 +65,13 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
             add('AR000', 'error', file, '', 'Workflow could not be safely parsed.', 'Check YAML syntax, file size, aliases and duplicate keys; review manually.')
             continue
         events = doc.get('on', [])
-        if not isinstance(events, (str, list, dict)) or not events:
+        events = [events] if isinstance(events, str) else events
+        if not isinstance(events, (dict, list)):
+            events = []
+        triggers = {event for event in events if isinstance(event, str) and event}
+        if not triggers or any(not isinstance(event, str) or not event for event in events):
             report.incomplete = True
             add('AR000','error',file,'on','Missing or invalid event declaration.','Review workflow syntax.')
-        triggers = {events} if isinstance(events, str) else set(x for x in events if isinstance(x, str)) if isinstance(events, (dict, list)) else set()
         privileged = 'pull_request_target' in triggers
         if privileged and visibility in ('public', 'unknown'):
             if event_policy != 'allow':
@@ -106,8 +109,10 @@ def scan(root: Path, visibility='unknown', event_policy='unknown') -> Report:
                 if privileged and isinstance(uses,str) and uses.lower().startswith('actions/checkout@'):
                     settings = step.get('with')
                     ref = settings.get('ref','') if isinstance(settings,dict) else ''
-                    if isinstance(ref,str) and ('github.event.pull_request.head' in ref or 'refs/pull/' in ref):
-                        add('AR102','warning',file,sloc,'Privileged trigger checks out a pull-request ref.','Do not execute untrusted pull-request code with base-repository privileges. Separate unprivileged CI from privileged metadata operations.')
+                    repository = settings.get('repository','') if isinstance(settings,dict) else ''
+                    if ((isinstance(ref, str) and ('github.event.pull_request.head' in ref or 'refs/pull/' in ref))
+                            or (isinstance(repository, str) and 'github.event.pull_request.head.repo' in repository)):
+                        add('AR102','warning',file,sloc,'Privileged trigger checks out a pull-request ref or head repository.','Separate unprivileged CI from privileged metadata operations and review whether later steps execute the checked-out content.')
             for uloc, uses, reusable in uses_entries:
                 if not isinstance(uses,str) or uses.startswith(('./','$/','docker://')):
                     continue

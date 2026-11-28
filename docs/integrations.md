@@ -62,4 +62,4 @@ repos:
 
 ## Other CI systems
 
-After checkout and Python installation, invoke the CLI with the desired threshold. The JSON and SARIF outputs can be archived by your CI provider. No specific GitLab, editor, marketplace or external publishing integration has been released yet.
+After checkout and Python installation, invoke the CLI with the desired threshold. Your CI provider can archive the JSON and SARIF reports. The VS Code viewer consumes JSON. See [distribution status](publishing.md) for published artifacts and account requirements.

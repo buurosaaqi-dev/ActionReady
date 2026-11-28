@@ -3,6 +3,7 @@
 import base64
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+import hashlib
 import io
 import json
 import os
@@ -16,7 +17,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from actionready import github_api, github_app
-from actionready.github_api import APIError, AppAuth, GitHubAPI, GitHubError, Installation, RunLimit
+from actionready.github_api import APIError, AppAuth, GitHubAPI, GitHubError, Installation, InstallationUnavailable, RunLimit
 from actionready.models import Finding, Report
 
 APP_ID = github_app.APP_ID
@@ -28,7 +29,6 @@ ROOT = "b" * 40
 GITHUB = "c" * 40
 WORKFLOWS = "d" * 40
 WORKFLOW = "e" * 40
-LOCK = "f" * 40
 NEXT = '<https://api.github.com/next?page=2>; rel="next"'
 BASE_TIME = 1_800_000_000
 
@@ -56,8 +56,12 @@ class FixtureAuth:
         return APP_BEARER
 
 
-def token_response(token=INSTALL_BEARER, ttl=3600):
-    return {"token": token, "expires_at": datetime.fromtimestamp(BASE_TIME + ttl, timezone.utc).isoformat()}
+def token_response(token=INSTALL_BEARER, ttl=3600, *, publish=True):
+    permissions = {"contents": "read", "metadata": "read"}
+    if publish:
+        permissions["checks"] = "write"
+    return {"token": token, "expires_at": datetime.fromtimestamp(BASE_TIME + ttl, timezone.utc).isoformat(),
+            "permissions": permissions}
 
 
 def tree(oid, entries, *, truncated=False):
@@ -74,6 +78,10 @@ def entry(name, oid, *, mode="040000", size=None):
 def blob(oid, content):
     return {"sha": oid, "size": len(content), "encoding": "base64",
             "content": base64.encodebytes(content).decode("ascii")}
+
+
+def blob_oid(content):
+    return hashlib.sha1(f"blob {len(content)}\0".encode("ascii") + content, usedforsecurity=False).hexdigest()
 
 
 def response(data=None, *, status=200, headers=None):
@@ -98,6 +106,8 @@ dependencies:
     repo_id: 43
 """
         self.branch = branch
+        self.workflow_oid = blob_oid(self.workflow)
+        self.lock_oid = blob_oid(self.lock)
         self.clock = Clock()
         self.api = self.clock.api(self.send)
         self.override = {}
@@ -112,8 +122,8 @@ dependencies:
             ROOT: tree(ROOT, [entry(".github", GITHUB), entry("another-directory", "0" * 40)]),
             GITHUB: tree(GITHUB, [entry("workflows", WORKFLOWS)]),
             WORKFLOWS: tree(WORKFLOWS, [
-                entry("ci.yml", WORKFLOW, mode="100755", size=len(workflow)),
-                entry("actions.lock", LOCK, mode="100644", size=len(self.lock)),
+                entry("ci.yml", self.workflow_oid, mode="100755", size=len(workflow)),
+                entry("actions.lock", self.lock_oid, mode="100644", size=len(self.lock)),
                 entry("unrelated.sh", "1" * 40, mode="100755", size=10),
                 entry("nested", "2" * 40),
             ]),
@@ -135,7 +145,7 @@ dependencies:
                 return response([{"id": 98, "suspended_at": "suspended"}], headers={"Link": NEXT})
             return response([{"id": 99, "suspended_at": None}])
         if (method, route) == ("POST", "/app/installations/99/access_tokens"):
-            return response(token_response(), status=201)
+            return response(token_response(publish="checks" in body["permissions"]), status=201)
         if (method, route) == ("DELETE", "/installation/token"):
             return response(status=204)
         if (method, route) == ("GET", "/installation/repositories"):
@@ -148,14 +158,16 @@ dependencies:
             return response({"sha": HEAD, "tree": {"sha": ROOT}})
         if method == "GET" and route.startswith(f"{REPO}/git/trees/"):
             return response(self.trees[route.rsplit("/", 1)[1]])
-        if (method, route) == ("GET", f"{REPO}/git/blobs/{WORKFLOW}"):
-            return response(blob(WORKFLOW, self.workflow))
-        if (method, route) == ("GET", f"{REPO}/git/blobs/{LOCK}"):
-            return response(blob(LOCK, self.lock))
+        if (method, route) == ("GET", f"{REPO}/git/blobs/{self.workflow_oid}"):
+            return response(blob(self.workflow_oid, self.workflow))
+        if (method, route) == ("GET", f"{REPO}/git/blobs/{self.lock_oid}"):
+            return response(blob(self.lock_oid, self.lock))
         if (method, route) == ("GET", f"{REPO}/commits/{HEAD}/check-runs"):
             return response({"check_runs": self.check_runs})
-        if method in ("POST", "PATCH") and route.startswith(f"{REPO}/check-runs"):
-            return response({"id": 574}, status=201 if method == "POST" else 200)
+        if method == "POST" and route == f"{REPO}/check-runs":
+            return response({"id": 574, "head_sha": HEAD}, status=201)
+        if method == "PATCH" and route.startswith(f"{REPO}/check-runs/"):
+            return response({"id": int(route.rsplit("/", 1)[1]), "head_sha": HEAD})
         raise AssertionError(f"Unexpected fixture request {method} {route}")
 
     def run(self, **kwargs):
@@ -198,6 +210,7 @@ class AuthenticationTests(unittest.TestCase):
         results = [
             response(token_response("first", ttl=180)),
             response({}),
+            response(status=204),
             response(token_response("second")),
             response(status=401),
             response(token_response("third")),
@@ -215,7 +228,7 @@ class AuthenticationTests(unittest.TestCase):
         installation.get("/installation/repositories")
         installation.close()
         self.assertEqual([bearer for _, _, bearer in calls], [
-            f"Bearer {APP_BEARER}", "Bearer first", f"Bearer {APP_BEARER}", "Bearer second",
+            f"Bearer {APP_BEARER}", "Bearer first", "Bearer first", f"Bearer {APP_BEARER}", "Bearer second",
             f"Bearer {APP_BEARER}", "Bearer third", "Bearer third",
         ])
         self.assertEqual(calls[-1][:2], ("DELETE", "/installation/token"))
@@ -228,6 +241,35 @@ class AuthenticationTests(unittest.TestCase):
                 self.assertEqual(github_app.main(["--dry-run"]), 1)
                 self.assertNotIn("sensitive", output.getvalue())
                 self.assertNotIn("ACTIONREADY_APP_PRIVATE_KEY", os.environ)
+
+    def test_excess_permissions_are_rejected_and_token_is_revoked(self):
+        clock = Clock()
+        data = token_response(publish=False)
+        data["permissions"]["contents"] = "write"
+        calls = []
+
+        def send(method, path, headers, payload, timeout):
+            calls.append((method, path))
+            return response(data if method == "POST" else None)
+
+        installation = Installation(clock.api(send), FixtureAuth(), 99, publish=False)
+        with self.assertRaisesRegex(InstallationUnavailable, "unexpected installation token permissions"):
+            installation.get("/installation/repositories")
+        installation.close()
+        self.assertEqual(calls, [("POST", "/app/installations/99/access_tokens"), ("DELETE", "/installation/token")])
+
+    def test_unauthorized_fresh_token_stops_after_one_refresh(self):
+        methods = []
+
+        def send(method, *args):
+            methods.append(method)
+            return response(token_response()) if method == "POST" else response(status=401)
+
+        installation = Installation(Clock().api(send), FixtureAuth(), 99, publish=True)
+        with self.assertRaisesRegex(InstallationUnavailable, "freshly exchanged"):
+            installation.get("/installation/repositories")
+        installation.close()
+        self.assertEqual(methods, ["POST", "GET", "POST", "GET"])
 
 
 class TransportTests(unittest.TestCase):
@@ -309,6 +351,43 @@ class TransportTests(unittest.TestCase):
 
 
 class MockedGitHubIntegrationTests(unittest.TestCase):
+    def test_revoked_installation_cannot_affect_another_installation(self):
+        fixture = GitHubFixture()
+        fixture.override[("GET", "/app/installations")] = response([{"id": 77}, {"id": 99}])
+        fixture.override[("POST", "/app/installations/77/access_tokens")] = response(status=404)
+        code, output = fixture.run(publish=True)
+        self.assertEqual(code, 1)
+        self.assertIn("installation ID 77: Installation token exchange failed.", output)
+        self.assertIn("installations 2, repositories 2, scanned 1, skipped 1, checks 1", output)
+
+    def test_inventory_and_git_requests_use_only_their_own_installation_token(self):
+        calls = []
+
+        def send(method, path, headers, payload, timeout):
+            bearer = headers["Authorization"].removeprefix("Bearer ")
+            calls.append((method, path, bearer))
+            if path.startswith("/app/installations?"):
+                self.assertEqual(bearer, APP_BEARER)
+                return response([{"id": 77}, {"id": 99}])
+            if path.startswith("/app/installations/"):
+                self.assertEqual(bearer, APP_BEARER)
+                return response(token_response(f"install-{path.split('/')[3]}", publish=False))
+            if path.startswith("/installation/repositories?"):
+                repo_id = int(bearer.rsplit("-", 1)[1])
+                return response({"repositories": [{"id": repo_id, "full_name": f"example/repo-{repo_id}",
+                                                   "default_branch": "main"}]})
+            if path.startswith("/repos/"):
+                self.assertEqual(bearer, "install-" + path.split("/")[3].split("-")[1])
+                return response(status=409)
+            self.assertEqual((method, path), ("DELETE", "/installation/token"))
+            return response(status=204)
+
+        with redirect_stdout(io.StringIO()) as output:
+            code = github_app.run_scan(Clock().api(send), FixtureAuth(), publish=False)
+        self.assertEqual(code, 0)
+        self.assertIn("installations 2, repositories 2, scanned 0, skipped 2", output.getvalue())
+        self.assertEqual([call[2] for call in calls if call[0] == "DELETE"], ["install-77", "install-99"])
+
     def test_discovers_scans_and_reports_same_sha_without_running_content(self):
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "executed"
@@ -355,6 +434,36 @@ jobs:
         self.assertNotIn("head_sha", payload)
         self.assertEqual(payload["conclusion"], "success")
 
+    def test_scheduled_run_avoids_rewriting_an_identical_completed_check(self):
+        fixture = GitHubFixture()
+        report = Report(1, [Finding("AR201", "info", ".github/workflows/ci.yml", "permissions",
+                 "No explicit workflow token permissions.",
+                 "Set minimal workflow or job permissions; effective defaults depend on repository settings.")])
+        fixture.check_runs = [dict(github_app.check_report(report), id=22, app={"id": APP_ID}, head_sha=HEAD)]
+        code, output = fixture.run(publish=True, skip_unchanged=True)
+        self.assertEqual(code, 0, output)
+        self.assertEqual(fixture.writes(), [])
+        self.assertIn("checks 0, unchanged 1", output)
+
+    def test_corrupt_blob_produces_incomplete_neutral_report(self):
+        fixture = GitHubFixture()
+        path = f"{REPO}/git/blobs/{fixture.workflow_oid}"
+        tampered = b"X" + fixture.workflow[1:]
+        fixture.override[("GET", path)] = response(blob(fixture.workflow_oid, tampered))
+        code, output = fixture.run(publish=True, repository_id=13)
+        self.assertEqual(code, 1, output)
+        result = fixture.writes()[0][2]
+        self.assertEqual(result["conclusion"], "neutral")
+        self.assertIn("Git object identifier", result["output"]["summary"])
+
+    def test_check_creation_rejects_a_different_commit_in_response(self):
+        fixture = GitHubFixture()
+        fixture.override[("POST", f"{REPO}/check-runs")] = response({"id": 574, "head_sha": ROOT})
+        code, output = fixture.run(publish=True, repository_id=13)
+        self.assertEqual(code, 1)
+        self.assertIn("unexpected Check commit", output)
+        self.assertIn("checks 0", output)
+
     def test_dry_run_targets_only_authorized_repository_and_reduces_permissions(self):
         fixture = GitHubFixture()
         code, output = fixture.run(publish=False, target="Example/Installed", installation_id=99)
@@ -366,6 +475,9 @@ jobs:
         code, output = fixture.run(publish=False, target="other/unauthorized")
         self.assertEqual(code, 1)
         self.assertIn("not enumerated", output)
+        self.assertFalse(any("/repos/" in call[1] for call in fixture.calls))
+        fixture = GitHubFixture()
+        self.assertEqual(fixture.run(publish=False, repository_id=999, installation_id=99)[0], 1)
         self.assertFalse(any("/repos/" in call[1] for call in fixture.calls))
 
     def test_empty_repo_is_skipped_but_authorization_errors_remain_visible(self):

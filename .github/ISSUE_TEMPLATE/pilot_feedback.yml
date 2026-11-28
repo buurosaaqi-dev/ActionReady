@@ -1,0 +1,34 @@
+name: ActionReady pilot feedback
+description: Give opt-in feedback after trying ActionReady on a synthetic or authorized repository.
+title: "[Pilot] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use a synthetic example and omit credentials, private repository names, Check URLs from private repositories, workflow source and installation identifiers.
+  - type: checkboxes
+    id: consent
+    attributes:
+      label: Participation
+      options:
+        - label: I chose to participate and had permission to scan any repository involved.
+          required: true
+        - label: ActionReady may include this report in anonymous aggregate pilot counts.
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Outcome
+      options:
+        - Installed and saw a Check
+        - Installed and waiting for a Check
+        - Installation or scan failed
+        - Tried the offline CLI demo
+    validations:
+      required: true
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What worked and what needs improvement?
+      description: Include the rule ID or a synthetic reproduction if helpful. Tell us if guidance was unclear or likely a false positive.
+    validations:
+      required: true

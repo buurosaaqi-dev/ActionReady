@@ -3,6 +3,7 @@
 import argparse
 import base64
 from collections import Counter
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote, urlencode
 
 from .github_api import (
-    APIError, AppAuth, GitHubAPI, GitHubError, Installation, RunLimit,
+    APIError, AppAuth, GitHubAPI, GitHubError, Installation, InstallationUnavailable, InvalidResponse, RunLimit,
     as_list, as_object, positive_id,
 )
 from .models import Finding, Report
@@ -26,6 +27,13 @@ REPO_NAME = re.compile(r"[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_.-]{1,100}")
 RESERVED_NAME = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9¹²³])")
 FILE_MODES = {"100644", "100755"}
 LEVEL_ORDER = {"error": 0, "warning": 1, "info": 2}
+FINDING_CONTEXT = {
+    "AR000": "Analysis incomplete",
+    "AR101": "Potential policy impact",
+    "AR102": "Potential security risk",
+    "AR303": "Direct lock entry observed",
+    "AR304": "Lockfile review required",
+}
 
 
 class SnapshotError(GitHubError):
@@ -49,7 +57,11 @@ def head_commit(installation, repo, branch):
     if not isinstance(branch, str) or not branch or len(branch) > 1024:
         raise GitHubError("Invalid default branch.")
     try:
-        ref, _ = installation.get(f"{repo}/git/ref/heads/{quote(branch, safe='')}")
+        encoded_branch = quote(branch, safe="")
+    except UnicodeError:
+        raise GitHubError("Invalid default branch.") from None
+    try:
+        ref, _ = installation.get(f"{repo}/git/ref/heads/{encoded_branch}")
     except APIError as exc:
         if exc.status == 409:  # GitHub returns Conflict for an empty Git repository.
             return None
@@ -82,7 +94,8 @@ def find_directory(installation, repo, oid, dirname):
 def read_blob(installation, repo, oid, size):
     data, _ = installation.get(f"{repo}/git/blobs/{oid}")
     blob = as_object(data)
-    if sha(blob.get("sha")) != oid or blob.get("encoding") != "base64" or blob.get("size") != size:
+    if (sha(blob.get("sha")) != oid or blob.get("encoding") != "base64"
+            or type(blob.get("size")) is not int or blob["size"] != size):
         raise SnapshotError("GitHub returned unexpected workflow blob metadata.")
     encoded = blob.get("content")
     if not isinstance(encoded, str):
@@ -96,6 +109,10 @@ def read_blob(installation, repo, oid, size):
         raise SnapshotError("GitHub returned invalid workflow blob content.") from None
     if len(content) != size:
         raise SnapshotError("GitHub returned unexpected workflow blob size.")
+    digest = hashlib.sha1(f"blob {size}\0".encode("ascii"), usedforsecurity=False)
+    digest.update(content)
+    if digest.hexdigest() != oid:
+        raise SnapshotError("Workflow blob content does not match its Git object identifier.")
     return content
 
 
@@ -148,9 +165,8 @@ def scan_commit(installation, repo, head, visibility):
             root = Path(directory)
             stage_workflows(installation, repo, head, root)
             return scan(root, visibility)
-    except (SnapshotError, OSError) as exc:
-        # Only SnapshotError messages are authored by the integration.
-        reason = str(exc) if isinstance(exc, SnapshotError) else "Could not stage the workflow snapshot."
+    except (SnapshotError, InvalidResponse, OSError) as exc:
+        reason = "Could not stage the workflow snapshot." if isinstance(exc, OSError) else str(exc)
         return Report(0, [Finding("AR000", "error", ".github/workflows", "", reason,
                                   "Review the workflow files and scan limits.")], incomplete=True)
 
@@ -186,8 +202,9 @@ def check_report(report):
     length = sum(len(line) + 1 for line in summary)
     shown = 0
     for finding in findings[:50]:
+        context = FINDING_CONTEXT.get(finding.rule, "Observed configuration")
         row = (f"- **{finding.level.upper()} {finding.rule}** `{_display_path(finding.file)}` "
-               f"— {finding.message} {finding.guidance}")
+               f"— {context}. {finding.message} {finding.guidance}")
         if length + len(row) + 1 > 30_000:
             break
         summary.append(row)
@@ -204,23 +221,35 @@ def check_report(report):
     }
 
 
-def publish_check(api, installation, app_id, repo, head, report):
+def publish_check(api, installation, app_id, repo, head, report, *, skip_unchanged=False):
     query = urlencode({"check_name": CHECK_NAME, "app_id": app_id, "filter": "all"})
     path = f"{repo}/commits/{head}/check-runs?{query}"
     payload = check_report(report)
     for item in api.pages(installation.get, path, key="check_runs", limit=10):
         run = as_object(item)
         app = run.get("app")
-        if (isinstance(app, dict) and app.get("id") == app_id and run.get("name") == CHECK_NAME
+        if (isinstance(app, dict) and type(app.get("id")) is int and app["id"] == app_id and run.get("name") == CHECK_NAME
                 and run.get("external_id") == CHECK_ID and run.get("head_sha") == head):
             run_id = positive_id(run.get("id"))
-            installation.request("PATCH", f"{repo}/check-runs/{run_id}", payload)
-            return
+            output = run.get("output")
+            if (skip_unchanged and not report.incomplete and isinstance(output, dict)
+                    and all(run.get(key) == payload[key] for key in ("status", "conclusion"))
+                    and all(output.get(key) == value for key, value in payload["output"].items())):
+                return False
+            updated, _ = installation.request("PATCH", f"{repo}/check-runs/{run_id}", payload)
+            if positive_id(as_object(updated).get("id")) != run_id:
+                raise InvalidResponse("GitHub returned an unexpected Check run ID.")
+            return True
     payload["head_sha"] = head
-    installation.request("POST", f"{repo}/check-runs", payload)
+    created, _ = installation.request("POST", f"{repo}/check-runs", payload)
+    if as_object(created).get("head_sha") != head:
+        raise InvalidResponse("GitHub returned an unexpected Check commit.")
+    positive_id(created.get("id"))
+    return True
 
 
-def run_scan(api, auth, *, publish, target=None, installation_id=None):
+def run_scan(api, auth, *, publish, target=None, repository_id=None, installation_id=None,
+             skip_unchanged=False):
     counts = Counter()
 
     def error(context, exc):
@@ -241,6 +270,8 @@ def run_scan(api, auth, *, publish, target=None, installation_id=None):
                     name = item.get("full_name")
                     if target and (not isinstance(name, str) or name.lower() != target.lower()):
                         continue
+                    if repository_id is not None and item.get("id") != repository_id:
+                        continue
                     counts["repositories"] += 1
                     if item.get("archived") or item.get("disabled"):
                         counts["skipped"] += 1
@@ -256,8 +287,11 @@ def run_scan(api, auth, *, publish, target=None, installation_id=None):
                         counts["scanned"] += 1
                         counts["incomplete"] += report.incomplete
                         if publish:
-                            publish_check(api, installation, auth.app_id, repo, head, report)
-                            counts["checks"] += 1
+                            changed = publish_check(api, installation, auth.app_id, repo, head, report,
+                                                    skip_unchanged=skip_unchanged)
+                            counts["checks" if changed else "unchanged"] += 1
+                    except InstallationUnavailable:
+                        raise
                     except GitHubError as exc:
                         error(f"repository ID {repo_id}", exc)
             except GitHubError as exc:
@@ -270,11 +304,11 @@ def run_scan(api, auth, *, publish, target=None, installation_id=None):
         error("run", exc)
     if not counts["installations"]:
         error("run", GitHubError("No matching active GitHub App installations."))
-    elif target and not counts["repositories"]:
+    elif (target or repository_id is not None) and not counts["repositories"]:
         error("run", GitHubError("Requested repository was not enumerated by an active installation."))
     print("ActionReady GitHub App — " + ", ".join(
         f"{label} {counts[label]}" for label in
-        ("installations", "repositories", "scanned", "skipped", "checks", "incomplete", "errors")
+        ("installations", "repositories", "scanned", "skipped", "checks", "unchanged", "incomplete", "errors")
     ))
     return int(bool(counts["errors"] or counts["incomplete"]))
 
@@ -282,8 +316,11 @@ def run_scan(api, auth, *, publish, target=None, installation_id=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true", help="scan without creating or updating Checks")
-    parser.add_argument("--repository", metavar="OWNER/REPO", help="restrict the scan to an installed repository")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--repository", metavar="OWNER/REPO", help="restrict the scan to an installed repository")
+    selection.add_argument("--repository-id", type=int, help="restrict the scan to an installed repository ID")
     parser.add_argument("--installation-id", type=int, help="restrict the scan to an active installation")
+    parser.add_argument("--skip-unchanged", action="store_true", help="keep identical completed Checks")
     args = parser.parse_args(argv)
     private_key = os.environ.pop("ACTIONREADY_APP_PRIVATE_KEY", "")
     try:
@@ -291,6 +328,8 @@ def main(argv=None):
             repo_name(args.repository)
         if args.installation_id is not None:
             positive_id(args.installation_id)
+        if args.repository_id is not None:
+            positive_id(args.repository_id)
         if not private_key:
             raise GitHubError("Set ACTIONREADY_APP_PRIVATE_KEY to the GitHub App private PEM.")
         auth = AppAuth(APP_ID, private_key)
@@ -300,7 +339,8 @@ def main(argv=None):
     finally:
         del private_key
     return run_scan(GitHubAPI(), auth, publish=not args.dry_run,
-                    target=args.repository, installation_id=args.installation_id)
+                    target=args.repository, repository_id=args.repository_id,
+                    installation_id=args.installation_id, skip_unchanged=args.skip_unchanged)
 
 
 if __name__ == "__main__":
