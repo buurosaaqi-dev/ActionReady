@@ -1,0 +1,106 @@
+name: Full independent release audit
+on:
+  push:
+    branches: [audit/full-test-20261128]
+permissions:
+  contents: read
+jobs:
+  published-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Download public release and verify digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          sha256sum -c <<'EOF'
+          fddbf91dd747bf7150bbe86ffd47841881bfc3e401eebc2d06400438c44d22c7  actionready-0.2.0-py3-none-any.whl
+          7cfe183252ea65ad3fcafedc72f2dd5f6544139eef10268571b9b477e3656c81  actionready-0.2.0.tar.gz
+          f5ee0d064cf516e9fa6ec3de058cb55f94d2318959f6bb0a5337b681d50b802d  actionready-report-0.2.0.vsix
+          EOF
+      - name: Fresh wheel and source installs with CLI end-to-end tests
+        run: |
+          set -eu
+          root="$GITHUB_WORKSPACE"
+          cd "$RUNNER_TEMP"
+          for kind in wheel source; do
+            python -m venv "$RUNNER_TEMP/$kind"
+            if [ "$kind" = wheel ]; then
+              file="$RUNNER_TEMP/release/actionready-0.2.0-py3-none-any.whl"
+            else
+              file="$RUNNER_TEMP/release/actionready-0.2.0.tar.gz"
+            fi
+            "$RUNNER_TEMP/$kind/bin/python" -m pip install "$file"
+            cli="$RUNNER_TEMP/$kind/bin/actionready"
+            "$cli" --version
+            "$cli" "$root/examples/demo" --visibility public --format json --fail-on none > "$kind.json"
+            "$cli" "$root/examples/demo" --visibility public --format sarif --fail-on none > "$kind.sarif"
+            "$cli" "$root/examples/demo" --visibility public --format html --fail-on none > "$kind.html"
+            "$cli" "$root/examples/demo" --visibility public --fail-on warning && exit 1 || test "$?" -eq 1
+            mkdir -p "$RUNNER_TEMP/bad/.github/workflows"
+            printf 'on: [' > "$RUNNER_TEMP/bad/.github/workflows/bad.yml"
+            "$cli" "$RUNNER_TEMP/bad" --fail-on none && exit 1 || test "$?" -eq 2
+            python - "$kind" <<'PY'
+          import json, sys
+          from pathlib import Path
+          kind=sys.argv[1]
+          j=json.loads(Path(kind+'.json').read_text())
+          assert j['workflows']==1 and not j['incomplete']
+          assert {'AR101','AR202','AR301','AR302'} <= {x['rule'] for x in j['findings']}
+          s=json.loads(Path(kind+'.sarif').read_text())
+          assert s['version']=='2.1.0' and len(s['runs'][0]['results'])==len(j['findings'])
+          h=Path(kind+'.html').read_text()
+          assert 'Content-Security-Policy' in h and 'AR101' in h
+          print(kind, 'all CLI formats and exit codes passed')
+          PY
+          done
+      - name: Inspect published VSIX
+        run: |
+          python - <<'PY'
+          import json, os, zipfile
+          from pathlib import Path
+          p=Path(os.environ['RUNNER_TEMP'])/'release/actionready-report-0.2.0.vsix'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              manifest=json.loads(z.read('extension/package.json'))
+              assert manifest['version']=='0.2.0'
+              assert manifest['main']=='./extension.js'
+              assert 'extension/report.js' in z.namelist()
+              assert 'extension/extension.js' in z.namelist()
+          print('Published VSIX integrity and manifest passed')
+          PY
+      - name: Validate and execute pre-commit hook against current checkout
+        run: |
+          python -m pip install pre-commit
+          pre-commit validate-manifest .pre-commit-hooks.yaml
+          pre-commit try-repo "$GITHUB_WORKSPACE" actionready --ref "$GITHUB_SHA" --all-files
+  website:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify DNS, valid TLS, redirect and public content
+        run: |
+          set -eu
+          dig +short CNAME actionready.nexusapk.me
+          curl --fail --silent --show-error --location --max-time 30 https://actionready.nexusapk.me/ -o /tmp/actionready.html
+          grep -F 'Secure workflows.' /tmp/actionready.html
+          curl --fail --silent --show-error --max-time 30 https://actionready.nexusapk.me/style.css -o /tmp/actionready.css
+          grep -F -- '--mint:' /tmp/actionready.css >/dev/null
+          target=$(curl --fail --silent --show-error --location --max-time 30 -o /dev/null -w '%{url_effective}' http://actionready.nexusapk.me/)
+          test "$target" = 'https://actionready.nexusapk.me/'
+          echo "HTTPS and redirect passed: $target"
+      - name: Check public distribution endpoints (informational)
+        run: |
+          for url in https://pypi.org/pypi/actionready/json https://github.com/marketplace/actions/actionready; do
+            code=$(curl -sSL --max-time 20 -o /dev/null -w '%{http_code}' "$url") || code=unreachable
+            echo "$url -> $code (status alone does not establish ownership or listing)"
+          done
