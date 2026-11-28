@@ -1,5 +1,6 @@
 name: Security regression audit
 on:
+  workflow_dispatch:
   push:
     branches: [security/hardening-20261128]
 permissions:
