@@ -1,4 +1,15 @@
+<p align="center"><img src="assets/banner.svg" alt="ActionReady — Secure workflows. Confident releases." width="820"></p>
+
+<p align="center">
+<a href="https://github.com/buurosaaqi-dev/ActionReady/actions/workflows/tests.yml"><img alt="Tests" src="https://github.com/buurosaaqi-dev/ActionReady/actions/workflows/tests.yml/badge.svg"></a>
+<img alt="License Apache 2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue">
+<img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-blue">
+<img alt="Offline" src="https://img.shields.io/badge/scanning-offline-teal">
+</p>
+
 # ActionReady
+
+[Quick start](#install-and-run) · [Integrations](docs/integrations.md) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
 
 **A read-only, offline GitHub Actions policy readiness and migration audit.**
 
@@ -34,6 +45,15 @@ actionready examples/demo --visibility public
 
 The synthetic example deliberately contains warnings; never deploy it as a workflow.
 
+## Reports and integrations
+
+```sh
+actionready . --format html --fail-on none > readiness.html
+actionready . --format sarif --fail-on none > actionready.sarif
+```
+
+Open the HTML report locally for an accessible summary and remediation guidance. SARIF 2.1.0 output is file-level; hosted code scanning ingestion must be configured and tested separately. Docker and pre-commit support are documented in [the integration guide](docs/integrations.md).
+
 ## Checks
 
 | Rule | Meaning |
@@ -43,9 +63,11 @@ The synthetic example deliberately contains warnings; never deploy it as a workf
 | AR102 | Privileged trigger explicitly checks out a pull-request ref |
 | AR201 | No explicit workflow-level token permissions |
 | AR202 | Workflow/job specifies write-all |
-| AR301 | Remote dependency reference is not a full SHA, with no detected applicable lockfile context |
+| AR301 | Remote dependency reference is not a full SHA and no structurally valid direct lock entry applies |
 | AR302 | No regular actions.lock file found for workflow with remote step actions |
-| AR303 | Lockfile exists; non-SHA action reference needs official verification |
+| AR303 | Direct action has a structurally valid lock entry; remote verification still required |
+| AR304 | Lockfile schema or recorded dependency entries cannot be verified |
+| AR305 | Workflow is not onboarded to a recognized lockfile |
 
 Exit codes: 0 = no finding at the chosen threshold; 1 = threshold met; 2 = input/scan error or incomplete scan. Default threshold: error. `--fail-on none` does not suppress incomplete-scan errors.
 
@@ -64,7 +86,7 @@ The repository ships a composite action (`action.yml`) and its own CI workflow. 
 
 ## Limitations
 
-This is an initial release, not a complete security scanner or a guarantee that CI will run. It checks direct workflow YAML files only; it does not evaluate expressions, inspect transitive/local actions, validate lockfile content or coverage, resolve dependency commits, infer effective token permissions, inspect live repository policies, or apply fixes. A missing finding is not proof of safety. YAML aliases, duplicate keys, symlinked workflow files/directories, oversized files and excessive nesting are intentionally rejected rather than silently analyzed. It never executes scanned workflows or contacts the network. Use only a trusted Python environment; avoid scanning concurrently modified untrusted directories.
+This is alpha software, not a complete security scanner or a guarantee that CI will run. It checks direct workflow YAML files only; it does not evaluate expressions, inspect transitive/local actions, verify remote commit reachability or complete/transitive lockfile coverage, resolve dependency commits, infer effective token permissions, inspect live repository policies, or apply fixes. A missing finding is not proof of safety. YAML aliases, duplicate keys, symlinked workflow files/directories, oversized files and excessive nesting are intentionally rejected rather than silently analyzed. It never executes scanned workflows or contacts the network. Use only a trusted Python environment; avoid scanning concurrently modified untrusted directories.
 
 ## Development
 
