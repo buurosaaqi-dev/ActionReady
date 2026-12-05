@@ -15,7 +15,7 @@ classifiers = ["Development Status :: 3 - Alpha", "Environment :: Console", "Pro
 dependencies = ["PyYAML>=6.0.1,<7"]
 
 [project.optional-dependencies]
-github-app = ["cryptography>=50.0.2,<51"]
+github-app = ["cryptography>=50.0.2,<52"]
 
 [project.urls]
 Homepage = "https://github.com/buurosaaqi-dev/ActionReady"
